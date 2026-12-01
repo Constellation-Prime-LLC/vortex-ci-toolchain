@@ -5,6 +5,7 @@ import { pins } from './build-toolcache.mjs';
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const dockerfile = read('Dockerfile');
 const workflow = read('.github/workflows/build.yml');
+const payloadBuild = read('scripts/build-payload.sh');
 const chromiumWorkflow = read('.github/workflows/playwright-chromium.yml');
 const chromiumRecipe = read('playwright-chromium/Dockerfile');
 const chromiumBuild = read('playwright-chromium/build.sh');
@@ -21,6 +22,14 @@ for (const tool of ['node', 'python']) {
 assert.equal(pins.node.url, `https://nodejs.org/dist/v${pins.node.version}/node-v${pins.node.version}-linux-x64.tar.gz`);
 assert.match(pins.python.url, /^https:\/\/github.com\/actions\/python-versions\/releases\/download\/\d+\.\d+\.\d+-\d+\/python-\d+\.\d+\.\d+-linux-24\.04-x64\.tar\.gz$/);
 assert.ok(dockerfile.includes(`ADD --checksum=sha256:${pins.node.sha256} ${pins.node.url} /tmp/node.tar.gz`));
+assert.ok(Number.isSafeInteger(pins.sourceDateEpoch) && pins.sourceDateEpoch > 0);
+assert.match(pins.buildkitImage, /^moby\/buildkit:v\d+\.\d+\.\d+@sha256:[a-f0-9]{64}$/);
+assert.ok(payloadBuild.includes('require("./pins.json").buildkitImage'));
+assert.ok(payloadBuild.includes('--build-arg "SOURCE_DATE_EPOCH=$epoch"'));
+assert.ok(payloadBuild.includes('rewrite-timestamp=true'));
+assert.deepEqual(read('.dockerignore').trim().split(/\r?\n/), [
+  '**', '!Dockerfile', '!pins.json', '!scripts/build-toolcache.mjs',
+], 'Only the declared payload inputs may enter the Docker context');
 assert.ok(workflow.includes(`node-version: ${pins.node.version}`));
 assert.ok(workflow.includes(`actions/setup-node@${pins.setupNode}`));
 assert.ok(workflow.includes(`ref: ${pins.setupNode}`));
@@ -32,9 +41,16 @@ for (const document of [workflow, chromiumWorkflow]) {
 }
 for (const source of dockerfile.matchAll(/^FROM\s+(\S+)/gm)) assert.match(source[1], /@sha256:[a-f0-9]{64}$/);
 assert.ok(!/^#\s*syntax=/m.test(dockerfile), 'No unpinned Dockerfile frontend');
-assert.ok(workflow.includes('github.ref_protected'));
-assert.ok(workflow.includes('needs: [build, smoke]'));
-for (const permission of ['contents: read', 'packages: write', 'id-token: write', 'attestations: write']) assert.ok(workflow.includes(permission));
+const [payloadChecks, payloadPublish] = workflow.split('\n  publish:\n');
+assert.ok(payloadPublish, 'Toolchain publication requires a separate job');
+assert.doesNotMatch(payloadChecks, /^\s*(?:packages|id-token|attestations): write\b|github\.token|pull_request_target/m);
+assert.ok(payloadChecks.includes('variant: [same-head, readme-only, python-pin-change]'));
+assert.ok(payloadPublish.includes('needs: [build, smoke, reproduce]'));
+assert.ok(payloadPublish.includes("github.repository == 'Constellation-Prime-LLC/vortex-ci-toolchain' && github.ref == 'refs/heads/main' && github.ref_protected && github.event_name == 'push'"));
+for (const permission of ['contents: read', 'packages: write', 'id-token: write', 'attestations: write']) assert.ok(payloadPublish.includes(permission));
+assert.ok(payloadPublish.includes('subject-digest: ${{ steps.image.outputs.digest }}'));
+assert.ok(payloadPublish.includes('gh attestation verify'));
+assert.ok(payloadPublish.indexOf('gh attestation verify') < payloadPublish.indexOf('node scripts/publish.mjs retain'));
 assert.match(chromiumRecipe, /^# syntax=docker\/dockerfile:[\d.]+@sha256:[a-f0-9]{64}$/m);
 assert.match(chromiumBuild, /moby\/buildkit:v[\d.]+@sha256:[a-f0-9]{64}/);
 assert.ok(chromiumWorkflow.includes(`node-version: ${pins.node.version}`));

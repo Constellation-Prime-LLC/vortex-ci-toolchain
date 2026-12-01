@@ -6,10 +6,10 @@ ADD --checksum=sha256:6e1db87ef58b8819e5d5402eff1536491b18edd8eb7bee5ef7897876e8
 RUN mkdir /bootstrap && tar --no-same-owner -xzf /tmp/node.tar.gz --strip-components=1 -C /bootstrap
 COPY pins.json /builder/pins.json
 COPY scripts/build-toolcache.mjs /builder/scripts/build-toolcache.mjs
-RUN /bootstrap/bin/node /builder/scripts/build-toolcache.mjs /toolcache /tmp/node.tar.gz
+RUN umask 022 && /bootstrap/bin/node /builder/scripts/build-toolcache.mjs /toolcache /tmp/node.tar.gz
 
 # This image carries tools, not a runner; cp -a supports the approved init-copy fallback.
 FROM busybox:1.37.0@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e
-COPY --from=build /toolcache /toolcache
+COPY --from=build --chown=0:0 /toolcache /toolcache
 LABEL org.opencontainers.image.source="https://github.com/Constellation-Prime-LLC/vortex-ci-toolchain"
 CMD ["cp", "--help"]

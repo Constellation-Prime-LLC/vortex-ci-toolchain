@@ -19,6 +19,7 @@ defaults:
 
 jobs:
   build:
+    name: Build Chromium image archive
     if: github.repository == 'Constellation-Prime-LLC/vortex-ci-toolchain' && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected))
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -50,6 +51,7 @@ jobs:
           retention-days: 1
 
   smoke:
+    name: Smoke-test Chromium and font parity
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -76,6 +78,7 @@ jobs:
           printf 'image-id=%s\n' "$image_id" >> "$GITHUB_OUTPUT"
 
   publish:
+    name: Publish and verify Chromium provenance
     needs: [build, smoke]
     if: >-
       !cancelled() && needs.build.result == 'success' && needs.smoke.result == 'success' &&
@@ -84,9 +87,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
-      packages: write
-      id-token: write
-      attestations: write
+      packages: write # Push the smoke-tested image and its attestation to GHCR.
+      id-token: write # Obtain the GitHub OIDC identity for signing provenance.
+      attestations: write # Register the image digest's build provenance.
     env:
       IMAGE: ghcr.io/constellation-prime-llc/vortex-ci-playwright-chromium
     outputs:

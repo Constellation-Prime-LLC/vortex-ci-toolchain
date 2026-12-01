@@ -44,7 +44,7 @@ assert.ok(chromiumPublish, 'Chromium publication requires a separate job');
 assert.doesNotMatch(chromiumChecks, /write|github\.token/);
 assert.ok(chromiumPublish.includes('needs: [build, smoke]'));
 assert.ok(chromiumPublish.includes("github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected"));
-assert.match(chromiumPublish, /\n    permissions:\n      packages: write\n      id-token: write\n      attestations: write\n/);
+assert.match(chromiumPublish, /\n    permissions:\n      packages: write #[^\n]+\n      id-token: write #[^\n]+\n      attestations: write #[^\n]+\n    env:/);
 assert.ok(chromiumPublish.includes('subject-name: ghcr.io/constellation-prime-llc/vortex-ci-playwright-chromium'));
 assert.ok(chromiumPublish.includes('gh attestation verify'));
 const renovate = JSON.parse(read('renovate.json'));

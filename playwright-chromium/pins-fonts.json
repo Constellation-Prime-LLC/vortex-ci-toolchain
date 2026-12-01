@@ -1,0 +1,47 @@
+{
+  "capturedFrom": {
+    "image": "mcr.microsoft.com/playwright:v1.63.0-noble",
+    "digest": "sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27",
+    "commands": [
+      "fc-list : family",
+      "fc-match <name> family"
+    ]
+  },
+  "families": [
+    "Bitstream Charter",
+    "Courier 10 Pitch",
+    "FreeMono",
+    "FreeSans",
+    "FreeSerif",
+    "IPAGothic",
+    "IPAPGothic",
+    "Liberation Mono",
+    "Liberation Sans",
+    "Liberation Serif",
+    "Loma",
+    "Noto Color Emoji",
+    "Unifont",
+    "Unifont CSUR",
+    "Unifont Sample",
+    "Unifont Upper",
+    "Unifont-JP",
+    "WenQuanYi Zen Hei",
+    "WenQuanYi Zen Hei Mono",
+    "WenQuanYi Zen Hei Sharp"
+  ],
+  "matches": {
+    "sans-serif": "WenQuanYi Zen Hei",
+    "serif": "WenQuanYi Zen Hei",
+    "monospace": "WenQuanYi Zen Hei Mono",
+    "system-ui": "WenQuanYi Zen Hei",
+    "ui-sans-serif": "WenQuanYi Zen Hei",
+    "Inter": "WenQuanYi Zen Hei",
+    "Segoe UI": "WenQuanYi Zen Hei",
+    "Space Grotesk": "WenQuanYi Zen Hei",
+    "Michroma": "WenQuanYi Zen Hei",
+    "JetBrains Mono": "WenQuanYi Zen Hei",
+    "Arial": "Liberation Sans",
+    "Helvetica": "Liberation Sans",
+    "emoji": "Noto Color Emoji"
+  }
+}

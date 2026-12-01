@@ -40,3 +40,29 @@ The initial Windows authoring session cannot run Docker. Until the first CI run,
 ## Visibility
 
 The repository and its GHCR package are public (owner decision 2026-10-28): the image holds only public upstream archives and pins, nodes pull it without credentials, and every published digest carries a build provenance attestation (`gh attestation verify oci://ghcr.io/constellation-prime-llc/vortex-ci-toolchain@<digest> -R Constellation-Prime-LLC/vortex-ci-toolchain`).
+
+## Chromium-only Playwright
+
+The [Chromium image](playwright-chromium/) is a second Linux amd64 package for Vortex browser and visual CI. It uses the Playwright 1.63.0 Noble runtime and fonts with Chromium, headless shell and ffmpeg. The recipe pins the BuildKit frontend, daemon, Ubuntu base, signed Ubuntu snapshot and each downloaded archive. The build uses the source commit time for the image, layer timestamps and account date fields. The sample builds have yet to establish byte-for-byte reproducibility across independent runs.
+
+Run the local checks with Node 24, Bash and Docker Buildx.
+
+```sh
+node scripts/check-contract.mjs
+node --test
+bash playwright-chromium/build.sh build .local/chromium.tar
+bash playwright-chromium/build.sh smoke .local/chromium.tar
+```
+
+[Build Playwright Chromium](.github/workflows/playwright-chromium.yml) builds on GitHub-hosted Ubuntu for pull requests and protected `main` pushes. A one-day artifact carries the archive, and the smoke and publish jobs check its SHA-256 before loading it. Smoke runs as `pwuser` with networking disabled, compares browser versions and fontconfig matches, renders a page and reports browser binary hashes. The publish job pushes the same image on protected `main`, checks the registry config digest against the tested image ID and verifies GitHub provenance before reporting a manifest digest. The package keeps commit tags for retention. CI consumers use the recorded digest.
+
+The first protected-main run creates `ghcr.io/constellation-prime-llc/vortex-ci-playwright-chromium`. A package administrator sets its visibility to public, then checks that the digest pulls without credentials. The Vortex owner uses the successful publish run and its exact source commit to verify provenance.
+
+```sh
+gh attestation verify "oci://ghcr.io/constellation-prime-llc/vortex-ci-playwright-chromium@${DIGEST:?}" \
+  --repo Constellation-Prime-LLC/vortex-ci-toolchain \
+  --signer-workflow Constellation-Prime-LLC/vortex-ci-toolchain/.github/workflows/playwright-chromium.yml \
+  --source-ref refs/heads/main --source-digest "${SOURCE_SHA:?}" --deny-self-hosted-runners
+```
+
+Vortex qualifies the digest independently with its existing browser, visual and acceptance suites before switching the CI pin. The primary Dockerfile source is Microsoft's Playwright Noble recipe. [Upstream recipe](https://github.com/microsoft/playwright/blob/v1.63.0/utils/docker/Dockerfile.noble) · [Apache-2.0 license](playwright-chromium/LICENSE.playwright)

@@ -1,0 +1,148 @@
+name: Build Playwright Chromium
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: playwright-chromium-${{ github.event.pull_request.number || 'publish' }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build Chromium image archive
+    if: github.repository == 'Constellation-Prime-LLC/vortex-ci-toolchain' && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    outputs:
+      archive-sha: ${{ steps.build.outputs.archive-sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.21.0
+      - name: Validate the recipe
+        run: |
+          node scripts/check-contract.mjs
+          node --test
+      - name: Build the Linux amd64 archive
+        id: build
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bash playwright-chromium/build.sh build "$RUNNER_TEMP/playwright-chromium/chromium.tar"
+          printf 'archive-sha=%s\n' "$(sha256sum "$RUNNER_TEMP/playwright-chromium/chromium.tar" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chromium-candidate
+          path: '${{ runner.temp }}/playwright-chromium/chromium.tar'
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  smoke:
+    name: Smoke-test Chromium and font parity
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      image-id: ${{ steps.smoke.outputs.image-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: chromium-candidate
+          path: '${{ runner.temp }}/playwright-chromium'
+      - name: Verify the archive and run the offline browser smoke
+        id: smoke
+        env:
+          ARCHIVE_SHA: ${{ needs.build.outputs.archive-sha }}
+        run: |
+          [[ "$ARCHIVE_SHA" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  %s\n' "$ARCHIVE_SHA" "$RUNNER_TEMP/playwright-chromium/chromium.tar" | sha256sum --check --strict
+          bash playwright-chromium/build.sh smoke "$RUNNER_TEMP/playwright-chromium/chromium.tar"
+          image_id=$(docker image inspect vortex-playwright:candidate --format '{{.Id}}')
+          [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          printf 'image-id=%s\n' "$image_id" >> "$GITHUB_OUTPUT"
+
+  publish:
+    name: Publish and verify Chromium provenance
+    needs: [build, smoke]
+    if: >-
+      !cancelled() && needs.build.result == 'success' && needs.smoke.result == 'success' &&
+      github.repository == 'Constellation-Prime-LLC/vortex-ci-toolchain' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      packages: write # Push the smoke-tested image and its attestation to GHCR.
+      id-token: write # Obtain the GitHub OIDC identity for signing provenance.
+      attestations: write # Register the image digest's build provenance.
+    env:
+      IMAGE: ghcr.io/constellation-prime-llc/vortex-ci-playwright-chromium
+    outputs:
+      image: ${{ steps.verify.outputs.image }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: chromium-candidate
+          path: '${{ runner.temp }}/playwright-chromium'
+      - name: Load the exact archive that passed smoke
+        env:
+          ARCHIVE_SHA: ${{ needs.build.outputs.archive-sha }}
+          TESTED_IMAGE_ID: ${{ needs.smoke.outputs.image-id }}
+        run: |
+          [[ "$ARCHIVE_SHA" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$TESTED_IMAGE_ID" =~ ^sha256:[a-f0-9]{64}$ ]]
+          printf '%s  %s\n' "$ARCHIVE_SHA" "$RUNNER_TEMP/playwright-chromium/chromium.tar" | sha256sum --check --strict
+          docker load --input "$RUNNER_TEMP/playwright-chromium/chromium.tar"
+          test "$(docker image inspect vortex-playwright:candidate --format '{{.Id}}')" = "$TESTED_IMAGE_ID"
+      - name: Publish and verify the registry config digest
+        id: image
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          TESTED_IMAGE_ID: ${{ needs.smoke.outputs.image-id }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          tag="$IMAGE:sha-$GITHUB_SHA"
+          docker tag vortex-playwright:candidate "$tag"
+          docker push --platform linux/amd64 "$tag"
+          digest=$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$tag" | jq -er .digest)
+          ref="$IMAGE@$digest"
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker buildx imagetools inspect --raw "$ref" | jq -e --arg id "$TESTED_IMAGE_ID" '.config.digest == $id and (.layers | length > 0)' >/dev/null
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/constellation-prime-llc/vortex-ci-playwright-chromium
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
+      - name: Verify provenance and report the immutable image reference
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          ref="$IMAGE@$IMAGE_DIGEST"
+          gh attestation verify "oci://$ref" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/playwright-chromium.yml" \
+            --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
+          size=$(docker buildx imagetools inspect --raw "$ref" | jq -er '[.layers[].size] | add | select(. > 0)')
+          printf 'image=%s\n' "$ref" >> "$GITHUB_OUTPUT"
+          printf 'Verified image: `%s`\n\nCompressed registry layer bytes: %s\n' "$ref" "$size" >> "$GITHUB_STEP_SUMMARY"
+      - name: Log out of GHCR
+        if: always()
+        run: docker logout ghcr.io

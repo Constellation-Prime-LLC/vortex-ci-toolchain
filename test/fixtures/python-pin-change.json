@@ -1,0 +1,12 @@
+[
+  {
+    "version": "3.13.17",
+    "url": "https://github.com/actions/python-versions/releases/download/3.13.17-39711892467/python-3.13.17-linux-24.04-x64.tar.gz",
+    "sha256": "f0b66c1cb0614c6ab2b8ff7500e93c3b34bf3691eb5073050f9e4e56a513e932"
+  },
+  {
+    "version": "3.13.15",
+    "url": "https://github.com/actions/python-versions/releases/download/3.13.15-31064747964/python-3.13.15-linux-24.04-x64.tar.gz",
+    "sha256": "4e544242f8a4ef647a6f511b67f9b00eefc9ef366644e3c40a27a6eff709ae2b"
+  }
+]

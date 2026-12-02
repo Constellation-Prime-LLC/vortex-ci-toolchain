@@ -2,7 +2,7 @@
 // No setup.sh, pip invocation, package manager, or executable from an unchecked archive.
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, lutimesSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -41,6 +41,19 @@ export function normalizeTreeModes(root) {
   }
   walk(root);
 }
+export function normalizeTreeTimes(root, epoch) {
+  if (!Number.isSafeInteger(epoch) || epoch <= 0) throw new Error('Expected a fixed positive source date epoch');
+  function walk(path) {
+    const stat = lstatSync(path);
+    if (stat.isSymbolicLink()) {
+      lutimesSync(path, epoch, epoch);
+      return;
+    }
+    if (stat.isDirectory()) for (const name of readdirSync(path)) walk(join(path, name));
+    utimesSync(path, epoch, epoch);
+  }
+  walk(root);
+}
 export async function build(cache, bootstrapArchive) {
   if (process.platform !== 'linux' || process.arch !== 'x64') throw new Error('Build on linux/amd64');
   if (existsSync(cache)) throw new Error('Output must not exist');
@@ -69,6 +82,7 @@ export async function build(cache, bootstrapArchive) {
   });
   // Complete markers appear only after layout, link, execution and ABI checks succeed.
   for (const path of [node, python]) writeFileSync(`${path}.complete`, '', { mode: 0o644 });
+  normalizeTreeTimes(cache, pins.sourceDateEpoch);
   console.log(JSON.stringify({ nodeArchiveBytes: nodeBytes.length, pythonArchiveBytes: pythonBytes.length }));
   run('du', ['-sb', cache]);
   rmSync(pythonArchive);

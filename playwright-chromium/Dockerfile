@@ -33,7 +33,7 @@ RUN --mount=type=bind,from=build-inputs,target=/mnt/build-inputs \
     apt-get -o Acquire::https::CAInfo=/tmp/ubuntu-ca.pem update; \
     apt-get -o Acquire::https::CAInfo=/tmp/ubuntu-ca.pem install -y curl wget gpg ca-certificates; \
     apt-get install -y /mnt/build-inputs/nodejs.deb; \
-    apt-get install -y --no-install-recommends git openssh-client; \
+    apt-get install -y --no-install-recommends git openssh-client libcap2-bin; \
     npm install --global --offline --no-audit --no-fund /mnt/build-inputs/yarn.tgz; \
     adduser --disabled-password --gecos '' pwuser; \
     build_day="$(date -u --date="@${SOURCE_DATE_EPOCH:?}" +%F)"; \
@@ -42,6 +42,13 @@ RUN --mount=type=bind,from=build-inputs,target=/mnt/build-inputs \
     tar -xzf /mnt/build-inputs/playwright-core.tgz -C /tmp/playwright-core --strip-components=1; \
     node /tmp/playwright-core/cli.js mark-docker-image 'ghcr.io/constellation-prime-llc/vortex-ci-playwright-chromium:v%version%-noble'; \
     node /tmp/playwright-core/cli.js install-deps; \
+    ptp_helper=/usr/lib/x86_64-linux-gnu/gstreamer1.0/gstreamer-1.0/gst-ptp-helper; \
+    test -f "$ptp_helper"; \
+    chmod 0755 "$ptp_helper"; \
+    ptp_capabilities=$(getcap "$ptp_helper"); \
+    if [ -n "$ptp_capabilities" ]; then setcap -r "$ptp_helper"; fi; \
+    ptp_capabilities=$(getcap "$ptp_helper"); \
+    test -z "$ptp_capabilities"; \
     apt-get install -y --no-install-recommends unzip; \
     unzip -q /mnt/build-inputs/chromium.zip -d /ms-playwright/chromium-1243; \
     unzip -q /mnt/build-inputs/headless-shell.zip -d /ms-playwright/chromium_headless_shell-1243; \

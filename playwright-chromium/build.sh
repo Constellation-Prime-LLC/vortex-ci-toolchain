@@ -33,6 +33,10 @@ case "$mode" in
             --entrypoint /bin/bash "$image" -euo pipefail -c '
                 test "$(node --version)" = v24.20.0
                 test "$(yarn --version)" = 1.22.22
+                ptp_helper=/usr/lib/x86_64-linux-gnu/gstreamer1.0/gstreamer-1.0/gst-ptp-helper
+                test "$(stat -c %a "$ptp_helper")" = 755
+                ptp_capabilities=$(getcap "$ptp_helper")
+                test -z "$ptp_capabilities"
                 cd /ms-playwright
                 test -x ffmpeg-1011/ffmpeg-linux
                 other_browsers=$(find . -mindepth 1 -maxdepth 1 \( -name "firefox*" -o -name "webkit*" \) -print)
